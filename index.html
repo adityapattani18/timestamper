@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Tool call timestamper</title>
+<style>
+  :root{
+    --ink:#15181D;
+    --ink-2:#4A5058;
+    --ink-3:#878E97;
+    --paper:#FBFBF9;
+    --panel:#FFFFFF;
+    --line:#E2E2DD;
+    --line-2:#CBCBC3;
+    --asker:#4B3BD9;
+    --asker-bg:#EEEDFE;
+    --expert:#0F6E56;
+    --expert-bg:#E1F5EE;
+    --flag:#A32D2D;
+    --flag-bg:#FCEBEB;
+    --sel:#FAC775;
+    --radius:8px;
+    --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
+    --sans:"Inter Tight",Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--sans);font-size:15px;line-height:1.6}
+  header{border-bottom:1px solid var(--line);padding:22px 28px;display:flex;align-items:baseline;gap:18px;flex-wrap:wrap}
+  h1{font-size:19px;font-weight:500;margin:0;letter-spacing:-0.01em}
+  header p{margin:0;color:var(--ink-3);font-size:13px;font-family:var(--mono)}
+  main{max-width:1180px;margin:0 auto;padding:26px 28px 80px}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+  @media(max-width:860px){.grid{grid-template-columns:1fr}}
+  label{display:block;font-size:12px;font-weight:500;text-transform:none;color:var(--ink-2);margin:0 0 6px}
+  textarea{width:100%;min-height:170px;padding:12px 14px;border:1px solid var(--line-2);border-radius:var(--radius);
+    font-family:var(--mono);font-size:12.5px;line-height:1.55;background:var(--panel);color:var(--ink);resize:vertical}
+  textarea:focus{outline:2px solid var(--asker);outline-offset:-1px}
+  .bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:16px 0 0}
+  button{font-family:var(--sans);font-size:13.5px;padding:8px 15px;border-radius:var(--radius);
+    border:1px solid var(--line-2);background:var(--panel);color:var(--ink);cursor:pointer}
+  button:hover{background:#F2F2EE}
+  button.primary{background:var(--ink);color:#fff;border-color:var(--ink)}
+  button.primary:hover{background:#2A2F36}
+  button:focus-visible{outline:2px solid var(--asker);outline-offset:2px}
+  .hint{color:var(--ink-3);font-size:12.5px}
+  section{margin-top:34px}
+  h2{font-size:15px;font-weight:500;margin:0 0 12px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+  .turn{margin:0 0 28px}
+  .spk{display:inline-block;font-size:12px;font-weight:500;padding:3px 10px;border-radius:var(--radius);margin-bottom:12px}
+  .spk.a{background:var(--asker-bg);color:#3C3489}
+  .spk.e{background:var(--expert-bg);color:#085041}
+  .words{display:flex;flex-wrap:wrap;gap:6px 10px;border-left:2px solid var(--line);padding-left:14px}
+  .w{display:flex;flex-direction:column;align-items:flex-start;line-height:1.25;cursor:pointer;border-radius:4px}
+  .w:hover{background:#F0F0EA}
+  .w .t{font-size:15px;color:var(--ink)}
+  .w .s{font-family:var(--mono);font-size:11px;color:var(--ink-3)}
+  .w.marked{background:var(--sel)}
+  .w.marked .s{color:#633806}
+  table{width:100%;border-collapse:collapse;font-size:13.5px}
+  th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{font-size:11.5px;font-weight:500;color:var(--ink-2);font-family:var(--mono)}
+  td.mono,.mono{font-family:var(--mono);font-size:12.5px}
+  tr.active{background:#FFF8E9}
+  .pill{display:inline-block;font-family:var(--mono);font-size:11px;padding:1px 7px;border-radius:20px;border:1px solid var(--line-2);color:var(--ink-2)}
+  .err{color:var(--flag);background:var(--flag-bg);padding:8px 12px;border-radius:var(--radius);font-size:13px;margin:10px 0 0}
+  .ok{color:#0F6E56;font-size:13px;margin:10px 0 0}
+  .empty{color:var(--ink-3);font-size:13.5px;padding:14px 0}
+  select{font-family:var(--mono);font-size:12px;padding:4px 6px;border-radius:6px;border:1px solid var(--line-2);background:var(--panel);color:var(--ink)}
+  .setbtn{font-size:12px;padding:4px 9px}
+  #out{width:100%;min-height:150px;margin-top:10px}
+  .legend{font-size:12.5px;color:var(--ink-3);margin:0 0 14px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Tool call timestamper</h1>
+  <p>paste transcript &rarr; click a word &rarr; export boundaries</p>
+</header>
+
+<main>
+  <div class="grid">
+    <div>
+      <label for="tr">Word-level transcript</label>
+      <textarea id="tr" placeholder="ASKER: [0]Um,(1.750-2.220) [1]I(2.269-2.390) ...
+EXPERT: [57]Totally.(24.930-25.590) ..."></textarea>
+    </div>
+    <div>
+      <label for="sc">Script (optional &mdash; tool names are read from [runs: ...])</label>
+      <textarea id="sc" placeholder="ASKER (opening_question): ...
+EXPERT (tool_use) [runs: list_events, find_free_slot]: ..."></textarea>
+    </div>
+  </div>
+
+  <div class="bar">
+    <button class="primary" id="go">Render transcript</button>
+    <button id="demo">Load example</button>
+    <button id="clear">Clear all</button>
+    <span class="hint" id="stat"></span>
+  </div>
+
+  <section id="tsec" hidden>
+    <h2>Transcript</h2>
+    <p class="legend">Pick a tool call row below, then click the word that bounds it. Clicking sets whichever field is armed.</p>
+    <div id="view"></div>
+  </section>
+
+  <section id="csec" hidden>
+    <h2>Tool calls</h2>
+    <div id="calls"></div>
+    <div class="bar">
+      <button id="addcall">Add a call</button>
+      <button id="build">Build JSON</button>
+      <button id="copy">Copy JSON</button>
+      <button id="dl">Download JSON</button>
+    </div>
+    <div id="valid"></div>
+    <textarea id="out" class="mono" readonly placeholder="JSON appears here"></textarea>
+  </section>
+</main>
+
+<script>
+var WORDS=[],TURNS=[],CALLS=[],armed=null;
+
+function parseTranscript(text){
+  var lines=text.split(/\r?\n/).filter(function(l){return l.trim()!==""});
+  var turns=[],words=[],auto=0;
+  lines.forEach(function(line){
+    var m=line.match(/^\s*([A-Za-z_ ]+?)\s*:\s*(.*)$/);
+    if(!m)return;
+    var spk=m[1].trim().toUpperCase(),body=m[2],toks=[];
+    var re=/\s*(?:\[(\d+)\])?\s*(\S+?)\((\d+(?:\.\d+)?)\s*[-–]\s*(\d+(?:\.\d+)?)\)/g,x;
+    while((x=re.exec(body))!==null){
+      var idx=x[1]!==undefined?parseInt(x[1],10):auto;
+      auto=idx+1;
+      var clean=x[2].replace(/^\[\d+\]\s*/,"");
+      var w={i:idx,text:clean,s:parseFloat(x[3]),e:parseFloat(x[4]),spk:spk};
+      toks.push(w);words.push(w);
+    }
+    if(toks.length)turns.push({spk:spk,toks:toks});
+  });
+  return {turns:turns,words:words};
+}
+
+function parseScript(text){
+  var out=[],re=/\[runs?\s*:\s*([^\]]+)\]/gi,m;
+  while((m=re.exec(text))!==null){
+    m[1].split(",").forEach(function(n){
+      n=n.trim();if(n)out.push(n);
+    });
+  }
+  return out;
+}
+
+function fmt(n){return n.toFixed(3)}
+
+function renderTranscript(){
+  var host=document.getElementById("view");host.innerHTML="";
+  TURNS.forEach(function(t){
+    var wrap=document.createElement("div");wrap.className="turn";
+    var lab=document.createElement("div");
+    lab.className="spk "+(t.spk==="ASKER"?"a":"e");
+    lab.textContent=t.spk==="ASKER"?"Asker":"Expert";
+    wrap.appendChild(lab);
+    var row=document.createElement("div");row.className="words";
+    t.toks.forEach(function(w){
+      var c=document.createElement("div");
+      c.className="w";c.dataset.i=w.i;c.tabIndex=0;
+      c.innerHTML='<span class="t"></span><span class="s"></span>';
+      c.querySelector(".t").textContent=w.text;
+      c.querySelector(".s").textContent=fmt(w.s)+"\u2013"+fmt(w.e);
+      c.addEventListener("click",function(){pick(w.i)});
+      c.addEventListener("keydown",function(ev){if(ev.key==="Enter"||ev.key===" "){ev.preventDefault();pick(w.i)}});
+      row.appendChild(c);
+    });
+    wrap.appendChild(row);host.appendChild(wrap);
+  });
+  paintMarks();
+}
+
+function wordAt(i){for(var k=0;k<WORDS.length;k++){if(WORDS[k].i===i)return WORDS[k]}return null}
+
+function pick(i){
+  if(!armed){document.getElementById("stat").textContent="Arm a start or end field first.";return}
+  var c=CALLS[armed.row];
+  c[armed.field+"Index"]=i;
+  c[armed.field+"Text"]=wordAt(i).text;
+  var nextField=armed.field==="start"?"end":"start";
+  var nextRow=armed.field==="start"?armed.row:Math.min(armed.row+1,CALLS.length-1);
+  armed={row:nextRow,field:nextField};
+  renderCalls();paintMarks();
+}
+
+function paintMarks(){
+  var marks={};
+  CALLS.forEach(function(c){
+    if(c.startIndex!=null)marks[c.startIndex]=1;
+    if(c.endIndex!=null)marks[c.endIndex]=1;
+  });
+  document.querySelectorAll(".w").forEach(function(el){
+    el.classList.toggle("marked",!!marks[parseInt(el.dataset.i,10)]);
+  });
+}
+
+function renderCalls(){
+  var host=document.getElementById("calls");
+  if(!CALLS.length){host.innerHTML='<p class="empty">No tool calls yet. Paste a script with [runs: ...] tags, or add calls manually.</p>';return}
+  var h='<table><thead><tr><th>#</th><th>tool</th><th>start word</th><th>edge</th><th>end word</th><th>edge</th><th></th></tr></thead><tbody>';
+  CALLS.forEach(function(c,r){
+    var act=(armed&&armed.row===r)?" class='active'":"";
+    h+="<tr"+act+"><td class='mono'>"+(r+1)+"</td>";
+    h+="<td><input data-r='"+r+"' data-f='name' value='"+(c.name||"").replace(/'/g,"&#39;")+"' style='font-family:var(--mono);font-size:12.5px;border:1px solid var(--line);border-radius:6px;padding:3px 6px;width:150px'></td>";
+    ["start","end"].forEach(function(f){
+      var idx=c[f+"Index"],txt=c[f+"Text"];
+      var w=idx==null?null:wordAt(idx);
+      h+="<td><button class='setbtn' data-arm='"+r+"' data-field='"+f+"'>"+
+         (idx==null?"set":(txt+"  <span class='mono' style=\"color:var(--ink-3)\">"+fmt(w.s)+"\u2013"+fmt(w.e)+"</span>"))+"</button></td>";
+      h+="<td><select data-r='"+r+"' data-f='"+f+"Edge'>"+
+         "<option value='start'"+(c[f+"Edge"]==="start"?" selected":"")+">start</option>"+
+         "<option value='end'"+(c[f+"Edge"]==="end"?" selected":"")+">end</option></select></td>";
+    });
+    h+="<td><button data-del='"+r+"' class='setbtn'>remove</button></td></tr>";
+  });
+  h+="</tbody></table>";
+  host.innerHTML=h;
+
+  host.querySelectorAll("[data-arm]").forEach(function(b){
+    b.addEventListener("click",function(){
+      armed={row:parseInt(b.dataset.arm,10),field:b.dataset.field};
+      renderCalls();
+      document.getElementById("stat").textContent="Now click the bounding word in the transcript.";
+    });
+  });
+  host.querySelectorAll("input[data-f],select[data-f]").forEach(function(el){
+    el.addEventListener("change",function(){CALLS[parseInt(el.dataset.r,10)][el.dataset.f]=el.value});
+  });
+  host.querySelectorAll("[data-del]").forEach(function(b){
+    b.addEventListener("click",function(){CALLS.splice(parseInt(b.dataset.del,10),1);armed=null;renderCalls();paintMarks()});
+  });
+}
+
+function validate(){
+  var msgs=[];
+  CALLS.forEach(function(c,r){
+    var n=r+1;
+    if(c.startIndex==null||c.endIndex==null){msgs.push("Call "+n+" ("+(c.name||"unnamed")+") is missing a boundary.");return}
+    if(c.endIndex<=c.startIndex)msgs.push("Call "+n+": end must come after start.");
+    var nx=CALLS[r+1];
+    if(nx&&nx.startIndex!=null&&c.endIndex>nx.startIndex)msgs.push("Call "+n+" ends after call "+(n+1)+" starts.");
+    var w=wordAt(c.startIndex),v=wordAt(c.endIndex);
+    if(w&&c.startText!==w.text)msgs.push("Call "+n+": start text no longer matches the transcript.");
+    if(v&&c.endText!==v.text)msgs.push("Call "+n+": end text no longer matches the transcript.");
+  });
+  var box=document.getElementById("valid");
+  box.innerHTML=msgs.length?msgs.map(function(m){return "<div class='err'>"+m+"</div>"}).join(""):
+    "<div class='ok'>All checks pass \u2014 ordering, edges, and word text agree with the transcript.</div>";
+}
+
+function buildJSON(){
+  validate();
+  var arr=CALLS.map(function(c){
+    return {toolName:c.name||"",
+      startWordText:c.startText,startEdge:c.startEdge||"end",
+      startTime:c.startIndex!=null?(c.startEdge==="start"?wordAt(c.startIndex).s:wordAt(c.startIndex).e):null,
+      endWordText:c.endText,endEdge:c.endEdge||"start",
+      endTime:c.endIndex!=null?(c.endEdge==="end"?wordAt(c.endIndex).e:wordAt(c.endIndex).s):null};
+  });
+  document.getElementById("out").value=JSON.stringify(arr,null,2);
+}
+
+document.getElementById("go").addEventListener("click",function(){
+  var p=parseTranscript(document.getElementById("tr").value);
+  if(!p.words.length){document.getElementById("stat").textContent="No words found. Expect lines like: ASKER: [0]Um,(1.750-2.220)";return}
+  WORDS=p.words;TURNS=p.turns;
+  var tools=parseScript(document.getElementById("sc").value);
+  CALLS=tools.map(function(n){return {name:n,startIndex:null,endIndex:null,startEdge:"end",endEdge:"start"}});
+  armed=CALLS.length?{row:0,field:"start"}:null;
+  document.getElementById("tsec").hidden=false;
+  document.getElementById("csec").hidden=false;
+  document.getElementById("stat").textContent=TURNS.length+" turns, "+CALLS.length+" tool calls.";
+  renderTranscript();renderCalls();
+});
+
+document.getElementById("addcall").addEventListener("click",function(){
+  CALLS.push({name:"",startIndex:null,endIndex:null,startEdge:"end",endEdge:"start"});renderCalls();
+});
+document.getElementById("build").addEventListener("click",buildJSON);
+document.getElementById("copy").addEventListener("click",function(){
+  buildJSON();
+  var t=document.getElementById("out");t.select();
+  try{document.execCommand("copy");document.getElementById("stat").textContent="JSON copied."}catch(e){}
+});
+document.getElementById("dl").addEventListener("click",function(){
+  buildJSON();
+  var b=new Blob([document.getElementById("out").value],{type:"application/json"});
+  var a=document.createElement("a");a.href=URL.createObjectURL(b);a.download="tool-boundaries.json";a.click();
+});
+document.getElementById("clear").addEventListener("click",function(){
+  document.getElementById("tr").value="";document.getElementById("sc").value="";
+  WORDS=[];TURNS=[];CALLS=[];armed=null;
+  document.getElementById("tsec").hidden=true;document.getElementById("csec").hidden=true;
+  document.getElementById("out").value="";document.getElementById("valid").innerHTML="";
+  document.getElementById("stat").textContent="";
+});
+document.getElementById("demo").addEventListener("click",function(){
+  document.getElementById("tr").value=
+"ASKER: [0]Can(1.799-1.960) [1]you(1.960-2.319) [2]help(2.319-2.519) [3]me(2.519-2.880) [4]decide?(2.880-3.400)\n"+
+"EXPERT: [5]Sure.(4.100-4.500) [6]I'll(4.600-4.800) [7]look(4.800-5.000) [8]that(5.000-5.200) [9]up.(5.200-5.500) [10]Your(6.300-6.600) [11]note(6.600-6.900) [12]says(6.900-7.200) [13]yes.(7.200-7.600)";
+  document.getElementById("sc").value="ASKER (opening_question): Can you help me decide?\nEXPERT (tool_use) [runs: search_notes]: Sure. I'll look that up.";
+});
+</script>
+</body>
+</html>
